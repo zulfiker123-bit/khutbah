@@ -1,0 +1,50 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  body {
+    font-family: 'Hind Siliguri', system-ui, -apple-system, sans-serif;
+  }
+}
+
+.font-display {
+  font-family: 'Tiro Bangla', 'Hind Siliguri', serif;
+}
+
+.font-arabic {
+  font-family: 'Amiri', 'Traditional Arabic', serif;
+  direction: rtl;
+  unicode-bidi: isolate;
+}
+
+.islamic-lattice-bg {
+  background-color: #054d16;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(34, 197, 94, 0.22) 0%, transparent 65%),
+    linear-gradient(180deg, #075b1c 0%, #033d11 100%);
+}
+
+.dark .islamic-lattice-bg {
+  background-color: #042911;
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(16, 185, 129, 0.14) 0%, transparent 65%),
+    linear-gradient(180deg, #053516 0%, #021c0b 100%);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(120, 113, 108, 0.28);
+  border-radius: 9999px;
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(168, 162, 158, 0.28);
+}

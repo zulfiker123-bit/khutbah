@@ -1,0 +1,119 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user preferences and profile for Khutbatu Zulfikar.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "User display name.",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "description": "User email address (PII, owner-only).",
+          "maxLength": 200
+        },
+        "hijriOffset": {
+          "type": "integer",
+          "description": "Bangladesh moon-sighting Hijri day offset (-2 to +2)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last update server timestamp."
+        }
+      },
+      "required": ["uid", "displayName", "email", "hijriOffset", "updatedAt"]
+    },
+    "Khutba": {
+      "title": "Khutba",
+      "description": "A written Khutba document with optional Arabic intro, structured headings, and Quran/Hadith references.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "UID of the Khutba author.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Khutba title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "category": {
+          "type": "string",
+          "description": "Khutba category.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "khutbaDate": {
+          "type": "string",
+          "description": "Optional date label for the Khutba.",
+          "maxLength": 80
+        },
+        "arabicIntro": {
+          "type": "string",
+          "description": "Optional Arabic introduction or Khutba-tul-Hajat.",
+          "maxLength": 4000
+        },
+        "content": {
+          "type": "string",
+          "description": "Full Khutba text with headings and Quran/Hadith references.",
+          "minLength": 1,
+          "maxLength": 50000
+        },
+        "summary": {
+          "type": "string",
+          "description": "Short summary or topic note.",
+          "maxLength": 500
+        },
+        "isPinned": {
+          "type": "boolean",
+          "description": "Whether the Khutba is pinned for quick mimbar access."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification server timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "category",
+        "khutbaDate",
+        "arabicIntro",
+        "content",
+        "summary",
+        "isPinned",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile and Bangladesh Hijri calendar offset settings."
+    },
+    "/khutbas/{khutbaId}": {
+      "schema": { "$ref": "#/entities/Khutba" },
+      "description": "User-authored Khutba library documents owned by ownerId."
+    }
+  }
+}

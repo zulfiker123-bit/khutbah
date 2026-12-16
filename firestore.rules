@@ -1,0 +1,139 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Validation Blueprints
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'hijriOffset', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'hijriOffset', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 120
+        && data.email is string
+        && data.email.size() <= 200
+        && data.hijriOffset is int
+        && data.hijriOffset >= -2
+        && data.hijriOffset <= 2
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidKhutba(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'category',
+          'khutbaDate',
+          'arabicIntro',
+          'content',
+          'summary',
+          'isPinned',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'category',
+          'khutbaDate',
+          'arabicIntro',
+          'content',
+          'summary',
+          'isPinned',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 80
+        && data.khutbaDate is string
+        && data.khutbaDate.size() <= 80
+        && data.arabicIntro is string
+        && data.arabicIntro.size() <= 4000
+        && data.content is string
+        && data.content.size() >= 1
+        && data.content.size() <= 50000
+        && data.summary is string
+        && data.summary.size() <= 500
+        && data.isPinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    // PII Isolation - User Profile & Settings
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming());
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'hijriOffset', 'updatedAt']);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // Khutba Documents
+    match /khutbas/{khutbaId} {
+      allow get: if isValidId(khutbaId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(khutbaId)
+        && isValidKhutba(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(khutbaId)
+        && existing().ownerId == request.auth.uid
+        && isValidKhutba(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'category', 'khutbaDate', 'arabicIntro', 'content', 'summary', 'isPinned', 'updatedAt'
+          ])
+          || incoming().diff(existing()).affectedKeys().hasOnly(['isPinned', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser() && isValidId(khutbaId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

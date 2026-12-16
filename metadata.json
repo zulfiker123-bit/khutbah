@@ -1,0 +1,6 @@
+{
+  "name": "খুতবাতু জুলফিকার",
+  "description": "বাংলাদেশ অনুযায়ী আরবি, বাংলা ও ইংরেজি তারিখসহ খুতবা লেখা, সংরক্ষণ ও মিম্বরে পড়ার ডিজিটাল অ্যাপ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
