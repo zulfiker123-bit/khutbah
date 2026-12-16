@@ -1,9 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  BookOpen,
-  Clock,
-  Home,
-  LogIn,
+  FileText,
   LogOut,
   Menu,
   Moon,
@@ -13,7 +10,10 @@ import {
   X,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
+import { OccasionCategory } from '../types';
 import { getBangladeshDates, toBanglaDigits } from '../utils/bdCalendar';
+import { Icon3D } from './Icon3D';
+import { GoogleSignInButton } from './GoogleSignInButton';
 
 interface DateBannerProps {
   isDark: boolean;
@@ -24,8 +24,11 @@ interface DateBannerProps {
   onSignIn: () => void;
   onSignOut: () => void;
   onNewKhutba: () => void;
+  onImportFromGoogleDocs?: () => void;
   onGoHome: () => void;
+  onOpenPdfLibrary?: () => void;
   onOpenPrayerSchedule: () => void;
+  onOpenOccasion: (category: OccasionCategory) => void;
   userKhutbaCount: number;
 }
 
@@ -38,8 +41,11 @@ export const DateBanner: React.FC<DateBannerProps> = ({
   onSignIn,
   onSignOut,
   onNewKhutba,
+  onImportFromGoogleDocs,
   onGoHome,
+  onOpenPdfLibrary,
   onOpenPrayerSchedule,
+  onOpenOccasion,
   userKhutbaCount,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
@@ -77,14 +83,14 @@ export const DateBanner: React.FC<DateBannerProps> = ({
           <rect width="100%" height="100%" fill="url(#islamic-star)" />
         </svg>
 
-        {/* Top Bar matching Khutbatul Islam screenshot: [Menu] — [Centered Title] — [Quick Actions] */}
+        {/* Top Bar: [Menu] — [Centered Title] — [Theme + Write] */}
         <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-3 pb-1 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="মেনু খুলুন"
-              className="min-w-[42px] min-h-[42px] rounded-xl hover:bg-white/12 flex items-center justify-center transition-colors cursor-pointer"
+              className="min-w-[44px] min-h-[44px] rounded-xl hover:bg-white/12 flex items-center justify-center transition-colors cursor-pointer"
             >
               <Menu className="w-6 h-6 text-white" />
             </button>
@@ -124,7 +130,7 @@ export const DateBanner: React.FC<DateBannerProps> = ({
         </div>
 
         {/* Centered Bangladesh English, Arabic (Hijri), Bangla Date & Live Clock */}
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-2 pb-10 text-center space-y-1">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-1 pb-8 text-center space-y-0.5">
           <p className="text-xl sm:text-2xl font-bold tracking-tight text-white">
             {dates.englishDateBn}
           </p>
@@ -142,11 +148,11 @@ export const DateBanner: React.FC<DateBannerProps> = ({
           </p>
         </div>
 
-        {/* Curved bottom sheet transition matching screenshot */}
+        {/* Curved bottom sheet transition */}
         <div className="relative z-10 h-6 w-full rounded-t-[28px] bg-[#F6F5F0] dark:bg-[#0B1210] -mt-5" />
       </header>
 
-      {/* Slide-out Navigation Drawer (from top-left hamburger menu) */}
+      {/* Slide-out Navigation Drawer */}
       {drawerOpen && (
         <div className="fixed inset-0 z-50 flex">
           <div
@@ -155,10 +161,8 @@ export const DateBanner: React.FC<DateBannerProps> = ({
           />
           <aside className="relative z-10 w-80 max-w-[85vw] h-full bg-white dark:bg-[#101C16] text-stone-900 dark:text-stone-100 shadow-2xl flex flex-col">
             <div className="islamic-lattice-bg text-white p-5 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center">
-                  <BookOpen className="w-5 h-5 text-amber-300" />
-                </div>
+              <div className="flex items-center gap-3">
+                <Icon3D name="index" size="md" decorative />
                 <div>
                   <h2 className="font-display text-lg font-bold leading-tight">
                     খুতবাতু জুলফিকার
@@ -170,24 +174,74 @@ export const DateBanner: React.FC<DateBannerProps> = ({
                 type="button"
                 onClick={() => setDrawerOpen(false)}
                 aria-label="মেনু বন্ধ করুন"
-                className="min-w-[38px] min-h-[38px] rounded-xl hover:bg-white/15 flex items-center justify-center cursor-pointer"
+                className="min-w-[40px] min-h-[40px] rounded-xl hover:bg-white/15 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-5">
-              <div className="space-y-1.5">
+              <div className="space-y-1">
                 <button
                   type="button"
                   onClick={() => {
                     onGoHome();
                     setDrawerOpen(false);
                   }}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
                 >
-                  <Home className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
-                  <span>মূল সূচীপত্র</span>
+                  <Icon3D name="saved" size="xs" decorative />
+                  <span>আমার লেখা</span>
+                </button>
+
+                {onOpenPdfLibrary && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenPdfLibrary();
+                      setDrawerOpen(false);
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                  >
+                    <Icon3D name="index" size="xs" decorative />
+                    <span>পিডিএফ বই (পৃষ্ঠাভিত্তিক)</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenOccasion('জানাযার খুতবা');
+                    setDrawerOpen(false);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                >
+                  <Icon3D name="janazah" size="xs" decorative />
+                  <span>জানাযার খুতবা</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenOccasion('ঈদুল ফিতরের খুতবা');
+                    setDrawerOpen(false);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                >
+                  <Icon3D name="eidFitr" size="xs" decorative />
+                  <span>ঈদুল ফিতরের খুতবা</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenOccasion('ঈদুল আযহার খুতবা');
+                    setDrawerOpen(false);
+                  }}
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                >
+                  <Icon3D name="eidAdha" size="xs" decorative />
+                  <span>ঈদুল আযহার খুতবা</span>
                 </button>
 
                 <button
@@ -196,9 +250,9 @@ export const DateBanner: React.FC<DateBannerProps> = ({
                     onOpenPrayerSchedule();
                     setDrawerOpen(false);
                   }}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
                 >
-                  <Clock className="w-4 h-4 text-emerald-700 dark:text-emerald-300" />
+                  <Icon3D name="prayer" size="xs" decorative />
                   <span>নামাজ ও সেহরি-ইফতার (সাতক্ষীরা)</span>
                 </button>
 
@@ -208,23 +262,41 @@ export const DateBanner: React.FC<DateBannerProps> = ({
                     onNewKhutba();
                     setDrawerOpen(false);
                   }}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
                 >
-                  <Plus className="w-4 h-4 text-amber-600 dark:text-amber-300" />
+                  <Icon3D name="write" size="xs" decorative />
                   <span>নতুন খুতবা লিখুন</span>
                 </button>
+
+                {onImportFromGoogleDocs && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onImportFromGoogleDocs();
+                      setDrawerOpen(false);
+                    }}
+                    className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center gap-3 text-sm font-semibold text-left cursor-pointer"
+                  >
+                    <span className="w-7 h-7 rounded-lg bg-stone-100 dark:bg-emerald-950 flex items-center justify-center shrink-0">
+                      <FileText className="w-4 h-4 text-[#4285F4]" />
+                    </span>
+                    <span>Google Docs থেকে আনুন</span>
+                  </button>
+                )}
 
                 <button
                   type="button"
                   onClick={onToggleDark}
-                  className="w-full min-h-[44px] px-3.5 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center justify-between text-sm font-semibold cursor-pointer"
+                  className="w-full min-h-[44px] px-3 rounded-xl hover:bg-stone-100 dark:hover:bg-emerald-950/60 flex items-center justify-between text-sm font-semibold cursor-pointer"
                 >
                   <span className="inline-flex items-center gap-3">
-                    {isDark ? (
-                      <Sun className="w-4 h-4 text-amber-400" />
-                    ) : (
-                      <Moon className="w-4 h-4 text-emerald-700" />
-                    )}
+                    <span className="w-7 h-7 rounded-lg bg-stone-100 dark:bg-emerald-950 flex items-center justify-center shrink-0">
+                      {isDark ? (
+                        <Sun className="w-4 h-4 text-amber-400" />
+                      ) : (
+                        <Moon className="w-4 h-4 text-emerald-700" />
+                      )}
+                    </span>
                     <span>{isDark ? 'ডে মোড চালু করুন' : 'নাইট মোড চালু করুন'}</span>
                   </span>
                   <span className="text-xs text-stone-500 dark:text-stone-400">
@@ -272,7 +344,7 @@ export const DateBanner: React.FC<DateBannerProps> = ({
                       <p className="text-xs text-stone-500 dark:text-stone-400 truncate">
                         {user.email}
                       </p>
-                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 pt-1">
+                      <p className="text-xs font-medium text-emerald-700 dark:text-emerald-300 pt-1 tabular-nums">
                         সংরক্ষিত খুতবা: {toBanglaDigits(userKhutbaCount)}টি
                       </p>
                     </div>
@@ -293,17 +365,15 @@ export const DateBanner: React.FC<DateBannerProps> = ({
                     <p className="text-xs text-stone-600 dark:text-stone-300 leading-relaxed">
                       নিজের লেখা খুতবা ক্লাউডে সংরক্ষণ করতে গুগল অ্যাকাউন্টে সাইন-ইন করুন।
                     </p>
-                    <button
-                      type="button"
+                    <GoogleSignInButton
+                      size="sm"
+                      className="w-full"
+                      label="Google দিয়ে সাইন-ইন"
                       onClick={() => {
                         onSignIn();
                         setDrawerOpen(false);
                       }}
-                      className="w-full min-h-[40px] rounded-xl bg-emerald-800 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <LogIn className="w-4 h-4" />
-                      <span>গুগল দিয়ে সাইন-ইন</span>
-                    </button>
+                    />
                   </>
                 )}
               </div>

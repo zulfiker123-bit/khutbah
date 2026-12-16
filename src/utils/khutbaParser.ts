@@ -36,11 +36,11 @@ function cleanTagPrefix(raw: string, prefixes: string[]): string {
   return result;
 }
 
-function isMostlyArabic(text: string): boolean {
-  const stripped = text.replace(/[\s\d.,،؛؟()[\]\-«»"']/g, '');
+export function isMostlyArabic(text: string): boolean {
+  const stripped = text.replace(/[\s\d.,،؛؟()[\]{}﴿﴾\-«»"']/g, '');
   if (!stripped) return false;
-  const arabicChars = (stripped.match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF]/g) || []).length;
-  return arabicChars / stripped.length > 0.65;
+  const arabicChars = (stripped.match(/[\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uFB50-\uFDFF\uFE70-\uFEFF]/g) || []).length;
+  return arabicChars / stripped.length > 0.6;
 }
 
 export function parseInlineSegments(

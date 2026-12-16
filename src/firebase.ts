@@ -1,12 +1,172 @@
-import { initializeApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import { getApp, getApps, initializeApp } from 'firebase/app';
+import {
+  User,
+  getAuth,
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
+import {
+  Firestore,
+  disableNetwork,
+  doc,
+  enableNetwork,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+  memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
-const app = initializeApp(firebaseConfig);
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const isBrowser = typeof window !== 'undefined';
+
+const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
+
+function createFirestoreInstance(): Firestore {
+  const databaseId = firebaseConfig.firestoreDatabaseId;
+  if (!isBrowser) {
+    return getFirestore(app, databaseId);
+  }
+
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalForceLongPolling: true,
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      },
+      databaseId
+    );
+  } catch {
+    try {
+      return initializeFirestore(
+        app,
+        {
+          experimentalForceLongPolling: true,
+          localCache: memoryLocalCache(),
+        },
+        databaseId
+      );
+    } catch {
+      return getFirestore(app, databaseId);
+    }
+  }
+}
+
+export const db: Firestore = createFirestoreInstance();
 export const auth = getAuth(app);
-export const googleProvider = new GoogleAuthProvider();
+
+// Strictly read-only Google Workspace scopes for browsing & reading Google Docs.
+export const WORKSPACE_SCOPES = [
+  'https://www.googleapis.com/auth/documents.readonly',
+  'https://www.googleapis.com/auth/drive.metadata.readonly',
+] as const;
+
+export const SCOPES: readonly string[] = WORKSPACE_SCOPES;
+
+function buildGoogleProvider(options?: { forceConsent?: boolean; loginHint?: string | null }) {
+  const provider = new GoogleAuthProvider();
+  for (const scope of WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
+  const params: Record<string, string> = {
+    include_granted_scopes: 'true',
+  };
+  if (options?.forceConsent) {
+    params.prompt = 'consent';
+  }
+  if (options?.loginHint) {
+    params.login_hint = options.loginHint;
+  }
+  provider.setCustomParameters(params);
+  return provider;
+}
+
+export const googleProvider = buildGoogleProvider();
+
+// Access token is kept strictly in memory (never in localStorage or sessionStorage).
+let cachedWorkspaceToken: string | null = null;
+let isWorkspaceSigningIn = false;
+const workspaceTokenListeners = new Set<(token: string | null) => void>();
+
+function notifyWorkspaceTokenListeners() {
+  for (const listener of workspaceTokenListeners) {
+    listener(cachedWorkspaceToken);
+  }
+}
+
+export function getWorkspaceAccessToken(): string | null {
+  return cachedWorkspaceToken;
+}
+
+export function setWorkspaceAccessToken(token: string | null): void {
+  if (cachedWorkspaceToken === token) return;
+  cachedWorkspaceToken = token;
+  notifyWorkspaceTokenListeners();
+}
+
+export function clearWorkspaceAccessToken(): void {
+  setWorkspaceAccessToken(null);
+}
+
+export function subscribeWorkspaceToken(listener: (token: string | null) => void): () => void {
+  workspaceTokenListeners.add(listener);
+  listener(cachedWorkspaceToken);
+  return () => {
+    workspaceTokenListeners.delete(listener);
+  };
+}
+
+if (isBrowser) {
+  onAuthStateChanged(auth, (user) => {
+    if (!user && !isWorkspaceSigningIn) {
+      clearWorkspaceAccessToken();
+    }
+  });
+}
+
+export async function signInWithGoogleWorkspace(options?: {
+  forceConsent?: boolean;
+  loginHint?: string | null;
+}): Promise<{ user: User; accessToken: string | null }> {
+  isWorkspaceSigningIn = true;
+  try {
+    const provider =
+      options?.forceConsent || options?.loginHint ? buildGoogleProvider(options) : googleProvider;
+    const result = await signInWithPopup(auth, provider);
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    const accessToken = credential?.accessToken ?? null;
+    if (accessToken) {
+      setWorkspaceAccessToken(accessToken);
+    }
+    return { user: result.user, accessToken };
+  } finally {
+    isWorkspaceSigningIn = false;
+  }
+}
+
+export async function connectGoogleDocs(options?: {
+  forceConsent?: boolean;
+}): Promise<{ user: User; accessToken: string }> {
+  const { user, accessToken } = await signInWithGoogleWorkspace({
+    forceConsent: options?.forceConsent,
+    loginHint: auth.currentUser?.email ?? null,
+  });
+  if (!accessToken) {
+    throw new Error('GOOGLE_NO_ACCESS_TOKEN');
+  }
+  return { user, accessToken };
+}
+
+export async function signOutGoogle(): Promise<void> {
+  clearWorkspaceAccessToken();
+  await firebaseSignOut(auth);
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -34,12 +194,30 @@ export interface FirestoreErrorInfo {
   };
 }
 
-export function handleFirestoreError(
+export function isFirestoreOfflineError(error: unknown): boolean {
+  if (!error) return false;
+  const code = typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    code === 'unavailable' ||
+    code === 'failed-precondition' && /offline/i.test(message) ||
+    /client is offline|could not reach cloud firestore|network|unavailable/i.test(message)
+  );
+}
+
+export function isFirestorePermissionError(error: unknown): boolean {
+  if (!error) return false;
+  const code = typeof error === 'object' && 'code' in error ? String((error as { code?: unknown }).code) : '';
+  const message = error instanceof Error ? error.message : String(error);
+  return code === 'permission-denied' || /permission-denied|insufficient permissions/i.test(message);
+}
+
+export function buildFirestoreErrorInfo(
   error: unknown,
   operationType: OperationType,
   path: string | null
-): never {
-  const errInfo: FirestoreErrorInfo = {
+): FirestoreErrorInfo {
+  return {
     error: error instanceof Error ? error.message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
@@ -56,18 +234,110 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
 }
 
-export async function testConnection(): Promise<void> {
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo = buildFirestoreErrorInfo(error, operationType, path);
+  const serialized = JSON.stringify(errInfo);
+  console.error('Firestore Error: ', serialized);
+  throw new Error(serialized);
+}
+
+/**
+ * With persistent local cache enabled, Firestore writes resolve only after the
+ * server acknowledges them. When offline, the write is queued safely in IndexedDB
+ * immediately, so we return `'queued'` instead of blocking the UI indefinitely.
+ */
+export async function awaitWriteWithOfflineFallback<T>(
+  writePromise: Promise<T>,
+  timeoutMs = 5000
+): Promise<{ status: 'synced'; value: T } | { status: 'queued' }> {
+  if (isBrowser && navigator.onLine === false) {
+    return { status: 'queued' };
+  }
+
+  let timerId: number | undefined;
   try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const outcome = await Promise.race<
+      { status: 'synced'; value: T } | { status: 'queued' }
+    >([
+      writePromise.then((value) => ({ status: 'synced' as const, value })),
+      new Promise<{ status: 'queued' }>((resolve) => {
+        timerId = window.setTimeout(() => resolve({ status: 'queued' }), timeoutMs);
+      }),
+    ]);
+    return outcome;
+  } finally {
+    if (timerId !== undefined) {
+      window.clearTimeout(timerId);
     }
   }
 }
 
-testConnection();
+let connectionCheckDone = false;
+
+async function isConfigActuallyInvalid(): Promise<boolean> {
+  if (!isBrowser || navigator.onLine === false) return false;
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId
+    )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    const response = await fetch(url, { signal: controller.signal });
+    // 403/200 means the database and config exist (rules are active);
+    // 400/404 indicates an invalid project/database/API key configuration.
+    return response.status === 400 || response.status === 404;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
+export async function testConnection(): Promise<void> {
+  if (connectionCheckDone) return;
+  if (isBrowser && navigator.onLine === false) return;
+  connectionCheckDone = true;
+
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (isFirestorePermissionError(error)) {
+      return;
+    }
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      const invalidConfig = await isConfigActuallyInvalid();
+      if (invalidConfig) {
+        console.error('Please check your Firebase configuration.');
+      } else {
+        connectionCheckDone = false;
+        console.warn('Cloud Firestore is temporarily unreachable; operating in offline mode.');
+      }
+    }
+  }
+}
+
+if (isBrowser) {
+  if (navigator.onLine === false) {
+    void disableNetwork(db).catch(() => {});
+  } else {
+    void testConnection();
+  }
+
+  window.addEventListener('offline', () => {
+    void disableNetwork(db).catch(() => {});
+  });
+
+  window.addEventListener('online', () => {
+    void enableNetwork(db)
+      .then(() => testConnection())
+      .catch(() => {});
+  });
+}

@@ -31,10 +31,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function ownsPdfBook(bookId) {
+      return exists(/databases/$(database)/documents/pdfBooks/$(bookId))
+        && get(/databases/$(database)/documents/pdfBooks/$(bookId)).data.ownerId == request.auth.uid;
+    }
+
     // Validation Blueprints
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'hijriOffset', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'hijriOffset', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'hijriOffset', 'pinnedIds', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.displayName is string
@@ -44,6 +49,14 @@ service cloud.firestore {
         && data.hijriOffset is int
         && data.hijriOffset >= -2
         && data.hijriOffset <= 2
+        && (
+          !('pinnedIds' in data)
+          || (
+            data.pinnedIds is list
+            && data.pinnedIds.size() <= 100
+            && (data.pinnedIds.size() == 0 || isValidId(data.pinnedIds[0]))
+          )
+        )
         && data.updatedAt is timestamp
         && data.updatedAt == request.time;
     }
@@ -70,6 +83,9 @@ service cloud.firestore {
           'content',
           'summary',
           'isPinned',
+          'starterId',
+          'googleDocId',
+          'googleDocName',
           'createdAt',
           'updatedAt'
         ])
@@ -84,13 +100,118 @@ service cloud.firestore {
         && data.khutbaDate is string
         && data.khutbaDate.size() <= 80
         && data.arabicIntro is string
-        && data.arabicIntro.size() <= 4000
+        && data.arabicIntro.size() <= 10000
         && data.content is string
-        && data.content.size() >= 1
-        && data.content.size() <= 50000
+        && data.content.size() <= 100000
         && data.summary is string
-        && data.summary.size() <= 500
+        && data.summary.size() <= 1000
         && data.isPinned is bool
+        && (
+          !('starterId' in data)
+          || (
+            data.starterId is string
+            && data.starterId.size() <= 128
+            && data.starterId.matches('^[a-zA-Z0-9_\\-]*$')
+          )
+        )
+        && (
+          !('googleDocId' in data)
+          || (
+            data.googleDocId is string
+            && data.googleDocId.size() <= 128
+            && data.googleDocId.matches('^[a-zA-Z0-9_\\-]*$')
+          )
+        )
+        && (
+          !('googleDocName' in data)
+          || (
+            data.googleDocName is string
+            && data.googleDocName.size() <= 200
+          )
+        )
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPdfBook(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'name',
+          'fileName',
+          'fileSize',
+          'totalPages',
+          'pageOffset',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'name',
+          'fileName',
+          'fileSize',
+          'totalPages',
+          'pageOffset',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 200
+        && data.fileName is string
+        && data.fileName.size() >= 1
+        && data.fileName.size() <= 255
+        && data.fileSize is int
+        && data.fileSize >= 0
+        && data.fileSize <= 262144000
+        && data.totalPages is int
+        && data.totalPages >= 1
+        && data.totalPages <= 10000
+        && data.pageOffset is int
+        && data.pageOffset >= -500
+        && data.pageOffset <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPdfChapter(data, bookId) {
+      return data.keys().hasAll([
+          'ownerId',
+          'bookId',
+          'title',
+          'startPage',
+          'endPage',
+          'createdAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'bookId',
+          'title',
+          'startPage',
+          'endPage',
+          'createdAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidId(data.bookId)
+        && data.bookId == bookId
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 200
+        && data.startPage is int
+        && data.startPage >= 1
+        && data.startPage <= 10000
+        && data.endPage is int
+        && (data.endPage == 0 || (data.endPage >= data.startPage && data.endPage <= 10000))
+        && data.createdAtMs is int
+        && data.createdAtMs >= 0
         && data.createdAt is timestamp
         && data.updatedAt is timestamp
         && data.updatedAt == request.time;
@@ -109,7 +230,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'hijriOffset', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'hijriOffset', 'pinnedIds', 'updatedAt']);
       allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
     }
 
@@ -129,11 +250,68 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'title', 'category', 'khutbaDate', 'arabicIntro', 'content', 'summary', 'isPinned', 'updatedAt'
+            'title', 'category', 'khutbaDate', 'arabicIntro', 'content', 'summary', 'isPinned', 'googleDocId', 'googleDocName', 'updatedAt'
           ])
           || incoming().diff(existing()).affectedKeys().hasOnly(['isPinned', 'updatedAt'])
         );
       allow delete: if isVerifiedUser() && isValidId(khutbaId) && existing().ownerId == request.auth.uid;
+    }
+
+    // PDF Book Metadata (raw PDF binaries stay strictly in browser IndexedDB)
+    match /pdfBooks/{bookId} {
+      allow get: if isSignedIn() && isValidId(bookId) && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(bookId)
+        && isValidPdfBook(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(bookId)
+        && isValidPdfBook(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'fileName', 'fileSize', 'totalPages', 'pageOffset', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(bookId) && existing().ownerId == request.auth.uid;
+
+      // Page-indexed chapters belonging strictly to the parent PDF book
+      match /chapters/{chapterId} {
+        allow get: if isSignedIn()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && existing().ownerId == request.auth.uid
+          && ownsPdfBook(bookId);
+        allow list: if isSignedIn()
+          && isValidId(bookId)
+          && existing().ownerId == request.auth.uid
+          && ownsPdfBook(bookId);
+        allow create: if isVerifiedUser()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidPdfChapter(incoming(), bookId)
+          && incoming().createdAt == request.time
+          && ownsPdfBook(bookId);
+        allow update: if isVerifiedUser()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidPdfChapter(incoming(), bookId)
+          && existing().ownerId == request.auth.uid
+          && incoming().ownerId == existing().ownerId
+          && incoming().bookId == existing().bookId
+          && incoming().createdAtMs == existing().createdAtMs
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'startPage', 'endPage', 'updatedAt'
+          ])
+          && ownsPdfBook(bookId);
+        allow delete: if isVerifiedUser()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && existing().ownerId == request.auth.uid
+          && ownsPdfBook(bookId);
+      }
     }
   }
 }

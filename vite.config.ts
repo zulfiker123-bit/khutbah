@@ -25,6 +25,14 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
+          // Do not redistribute unreferenced third-party copyrighted PDF attachments in production dist/
+          const distPdf = path.resolve(
+            distDir,
+            'assets/aistudio/Khutbatul_islam_Dr_Abdullah_Jahangir_eac5f486.pdf'
+          );
+          if (fs.existsSync(distPdf)) {
+            fs.rmSync(distPdf, {force: true});
+          }
         },
       },
     ],

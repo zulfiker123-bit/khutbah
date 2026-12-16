@@ -102,7 +102,7 @@ export const SatkhiraPrayerSchedule: React.FC<SatkhiraPrayerScheduleProps> = ({
               className="lg:hidden min-h-[40px] px-3 rounded-xl bg-stone-100 dark:bg-emerald-950 text-stone-800 dark:text-stone-100 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>সূচীপত্র</span>
+              <span>ফিরে যান</span>
             </button>
           )}
           <div>

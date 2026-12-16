@@ -25,6 +25,10 @@
           "type": "integer",
           "description": "Bangladesh moon-sighting Hijri day offset (-2 to +2)."
         },
+        "pinnedIds": {
+          "type": "array",
+          "description": "Optional list of up to 100 pinned canonical khutba IDs (starterId or khutba document ID)."
+        },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
@@ -64,22 +68,39 @@
         "arabicIntro": {
           "type": "string",
           "description": "Optional Arabic introduction or Khutba-tul-Hajat.",
-          "maxLength": 4000
+          "maxLength": 10000
         },
         "content": {
           "type": "string",
-          "description": "Full Khutba text with headings and Quran/Hadith references.",
-          "minLength": 1,
-          "maxLength": 50000
+          "description": "Khutba text with headings and Quran/Hadith references (may be empty for title-only drafts).",
+          "minLength": 0,
+          "maxLength": 100000
         },
         "summary": {
           "type": "string",
           "description": "Short summary or topic note.",
-          "maxLength": 500
+          "maxLength": 1000
         },
         "isPinned": {
           "type": "boolean",
           "description": "Whether the Khutba is pinned for quick mimbar access."
+        },
+        "starterId": {
+          "type": "string",
+          "description": "Optional ID of a built-in starter Khutba replaced in place by this user edit (immutable after create).",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "googleDocId": {
+          "type": "string",
+          "description": "Optional linked Google Docs document ID for read-only import and sync.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "googleDocName": {
+          "type": "string",
+          "description": "Optional cached display name of the linked Google Docs document.",
+          "maxLength": 200
         },
         "createdAt": {
           "type": "string",
@@ -104,6 +125,120 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PdfBook": {
+      "title": "PdfBook",
+      "description": "Metadata for a user's locally stored PDF book (binary remains strictly in the user's browser IndexedDB).",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "description": "Display title of the PDF book.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "fileName": {
+          "type": "string",
+          "description": "Original PDF filename used to help re-link the file on another device.",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "fileSize": {
+          "type": "integer",
+          "description": "Original file size in bytes (0 to 262144000)."
+        },
+        "totalPages": {
+          "type": "integer",
+          "description": "Total number of pages in the PDF (1 to 10000)."
+        },
+        "pageOffset": {
+          "type": "integer",
+          "description": "Offset between printed book page and PDF page (pdfPage = printedPage + pageOffset, -500 to 500)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification server timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "name",
+        "fileName",
+        "fileSize",
+        "totalPages",
+        "pageOffset",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PdfChapter": {
+      "title": "PdfChapter",
+      "description": "A user-defined chapter or khutba title mapped to a starting PDF page and optional custom end page.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "bookId": {
+          "type": "string",
+          "description": "Parent PdfBook document ID.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "description": "Chapter or khutba heading title.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "startPage": {
+          "type": "integer",
+          "description": "1-based actual PDF start page (1 to 10000)."
+        },
+        "endPage": {
+          "type": "integer",
+          "description": "Optional explicit 1-based actual PDF end page (0 means automatic up to next chapter startPage - 1)."
+        },
+        "createdAtMs": {
+          "type": "integer",
+          "description": "Client tie-breaker timestamp in milliseconds for same-page chapters."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creation server timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Last modification server timestamp."
+        }
+      },
+      "required": [
+        "ownerId",
+        "bookId",
+        "title",
+        "startPage",
+        "endPage",
+        "createdAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -114,6 +249,14 @@
     "/khutbas/{khutbaId}": {
       "schema": { "$ref": "#/entities/Khutba" },
       "description": "User-authored Khutba library documents owned by ownerId."
+    },
+    "/pdfBooks/{bookId}": {
+      "schema": { "$ref": "#/entities/PdfBook" },
+      "description": "Owner-only PDF book metadata (no PDF binary files stored in Firestore)."
+    },
+    "/pdfBooks/{bookId}/chapters/{chapterId}": {
+      "schema": { "$ref": "#/entities/PdfChapter" },
+      "description": "Owner-only page-indexed chapter titles belonging to a parent PdfBook."
     }
   }
 }
