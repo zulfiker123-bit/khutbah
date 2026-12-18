@@ -44,6 +44,7 @@ import { KhutbaReader } from './components/KhutbaReader';
 import { KhutbaEditor } from './components/KhutbaEditor';
 import { SatkhiraPrayerSchedule } from './components/SatkhiraPrayerSchedule';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { getBangladeshDates, toBanglaDigits } from './utils/bdCalendar';
 import { getArabicIntroForCategory, getOutlineForCategory } from './utils/khutbaTemplates';
 import {
@@ -1494,6 +1495,7 @@ function KhutbaAppContent() {
         onOpenPrayerSchedule={handleOpenPrayerSchedule}
         onOpenOccasion={handleOpenOccasion}
         userKhutbaCount={activeSavedKhutbas.length}
+        onNotify={showToast}
       />
 
       <FeatureTabBar
@@ -1506,6 +1508,8 @@ function KhutbaAppContent() {
         eidFitrCount={allKhutbas.filter((k) => k.category === 'ঈদুল ফিতরের খুতবা').length}
         eidAdhaCount={allKhutbas.filter((k) => k.category === 'ঈদুল আযহার খুতবা').length}
       />
+
+      <PWAInstallButton variant="banner" onNotify={showToast} />
 
       {user && localKhutbas.length > 0 && (
         <div className="max-w-7xl mx-auto w-full px-4 sm:px-6 lg:px-8 pb-2">
@@ -1649,6 +1653,8 @@ function KhutbaAppContent() {
         </div>
         )}
       </main>
+
+      <OfflineIndicator />
     </div>
   );
 }

@@ -9,19 +9,25 @@ import {
 } from 'firebase/auth';
 import {
   Firestore,
-  disableNetwork,
   doc,
-  enableNetwork,
   getDocFromServer,
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
   persistentLocalCache,
   persistentMultipleTabManager,
+  setLogLevel,
 } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const isBrowser = typeof window !== 'undefined';
+
+// Suppress Firestore's noisy internal console.error on single transient mobile/offline
+// transport drops; all real errors (permissions, quota, invalid config, missing index)
+// remain logged via structured console.error handlers across the app.
+if (isBrowser) {
+  setLogLevel('silent');
+}
 
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
@@ -36,6 +42,10 @@ function createFirestoreInstance(): Firestore {
       app,
       {
         experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: {
+          // Close hanging GET polls before strict mobile/proxy NATs drop idle sockets at ~30s.
+          timeoutSeconds: 20,
+        },
         localCache: persistentLocalCache({
           tabManager: persistentMultipleTabManager(),
         }),
@@ -48,6 +58,9 @@ function createFirestoreInstance(): Firestore {
         app,
         {
           experimentalForceLongPolling: true,
+          experimentalLongPollingOptions: {
+            timeoutSeconds: 20,
+          },
           localCache: memoryLocalCache(),
         },
         databaseId
@@ -279,65 +292,95 @@ export async function awaitWriteWithOfflineFallback<T>(
 }
 
 let connectionCheckDone = false;
+let connectionCheckInFlight = false;
+let connectionCheckTimer: number | undefined;
 
-async function isConfigActuallyInvalid(): Promise<boolean> {
-  if (!isBrowser || navigator.onLine === false) return false;
+type ReachabilityStatus = 'ok' | 'invalid' | 'unreachable';
+
+async function probeFirestoreReachability(): Promise<ReachabilityStatus> {
+  if (!isBrowser || navigator.onLine === false) return 'unreachable';
   const controller = new AbortController();
-  const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+  const timeoutId = window.setTimeout(() => controller.abort(), 5000);
   try {
     const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       firebaseConfig.projectId
     )}/databases/${encodeURIComponent(
       firebaseConfig.firestoreDatabaseId
     )}/documents/test/connection?key=${encodeURIComponent(firebaseConfig.apiKey)}`;
-    const response = await fetch(url, { signal: controller.signal });
-    // 403/200 means the database and config exist (rules are active);
-    // 400/404 indicates an invalid project/database/API key configuration.
-    return response.status === 400 || response.status === 404;
+    const response = await fetch(url, { signal: controller.signal, cache: 'no-store' });
+    // 400/404 indicates an invalid project, database ID, or API key configuration.
+    if (response.status === 400 || response.status === 404) {
+      return 'invalid';
+    }
+    // 200/403 (and other HTTP responses) prove the backend is reachable and rules are active.
+    return 'ok';
   } catch {
-    return false;
+    return 'unreachable';
   } finally {
     window.clearTimeout(timeoutId);
   }
 }
 
 export async function testConnection(): Promise<void> {
-  if (connectionCheckDone) return;
+  if (connectionCheckDone || connectionCheckInFlight) return;
   if (isBrowser && navigator.onLine === false) return;
-  connectionCheckDone = true;
+  connectionCheckInFlight = true;
 
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
+    connectionCheckDone = true;
   } catch (error) {
     if (isFirestorePermissionError(error)) {
+      connectionCheckDone = true;
       return;
     }
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      const invalidConfig = await isConfigActuallyInvalid();
-      if (invalidConfig) {
+    if (
+      isFirestoreOfflineError(error) ||
+      (error instanceof Error && error.message.includes('the client is offline'))
+    ) {
+      const status = await probeFirestoreReachability();
+      if (status === 'invalid') {
+        connectionCheckDone = true;
         console.error('Please check your Firebase configuration.');
       } else {
-        connectionCheckDone = false;
         console.warn('Cloud Firestore is temporarily unreachable; operating in offline mode.');
       }
     }
+  } finally {
+    connectionCheckInFlight = false;
   }
 }
 
+function scheduleConnectionCheck(delayMs: number): void {
+  if (!isBrowser || connectionCheckDone || navigator.onLine === false) return;
+  if (document.visibilityState === 'hidden') return;
+  if (connectionCheckTimer !== undefined) {
+    window.clearTimeout(connectionCheckTimer);
+  }
+  connectionCheckTimer = window.setTimeout(() => {
+    connectionCheckTimer = undefined;
+    if (!connectionCheckDone && navigator.onLine !== false && document.visibilityState !== 'hidden') {
+      void testConnection();
+    }
+  }, delayMs);
+}
+
 if (isBrowser) {
-  if (navigator.onLine === false) {
-    void disableNetwork(db).catch(() => {});
+  // Firestore natively manages online/offline network recovery via BrowserConnectivityMonitor;
+  // avoid manual disableNetwork/enableNetwork calls that race with its stream restarts.
+  if (document.readyState === 'complete') {
+    scheduleConnectionCheck(1200);
   } else {
-    void testConnection();
+    window.addEventListener('load', () => scheduleConnectionCheck(1200), { once: true });
   }
 
-  window.addEventListener('offline', () => {
-    void disableNetwork(db).catch(() => {});
+  window.addEventListener('online', () => {
+    scheduleConnectionCheck(2000);
   });
 
-  window.addEventListener('online', () => {
-    void enableNetwork(db)
-      .then(() => testConnection())
-      .catch(() => {});
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      scheduleConnectionCheck(1500);
+    }
   });
 }

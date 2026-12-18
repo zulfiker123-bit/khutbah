@@ -14,6 +14,7 @@ import { OccasionCategory } from '../types';
 import { getBangladeshDates, toBanglaDigits } from '../utils/bdCalendar';
 import { Icon3D } from './Icon3D';
 import { GoogleSignInButton } from './GoogleSignInButton';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface DateBannerProps {
   isDark: boolean;
@@ -30,6 +31,7 @@ interface DateBannerProps {
   onOpenPrayerSchedule: () => void;
   onOpenOccasion: (category: OccasionCategory) => void;
   userKhutbaCount: number;
+  onNotify?: (msg: string) => void;
 }
 
 export const DateBanner: React.FC<DateBannerProps> = ({
@@ -47,6 +49,7 @@ export const DateBanner: React.FC<DateBannerProps> = ({
   onOpenPrayerSchedule,
   onOpenOccasion,
   userKhutbaCount,
+  onNotify,
 }) => {
   const [now, setNow] = useState<Date>(() => new Date());
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -62,7 +65,7 @@ export const DateBanner: React.FC<DateBannerProps> = ({
 
   return (
     <>
-      <header className="islamic-lattice-bg text-white relative overflow-hidden">
+      <header className="islamic-lattice-bg text-white relative overflow-hidden pt-[env(safe-area-inset-top)]">
         {/* Subtle geometric decorative SVG overlay */}
         <svg
           aria-hidden="true"
@@ -283,6 +286,12 @@ export const DateBanner: React.FC<DateBannerProps> = ({
                     <span>Google Docs থেকে আনুন</span>
                   </button>
                 )}
+
+                <PWAInstallButton
+                  variant="menu"
+                  onActionComplete={() => setDrawerOpen(false)}
+                  onNotify={onNotify}
+                />
 
                 <button
                   type="button"
