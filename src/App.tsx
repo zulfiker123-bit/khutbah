@@ -1,4 +1,7 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { App as CapacitorApp } from '@capacitor/app';
+import { StatusBar, Style } from '@capacitor/status-bar';
 import { User, onAuthStateChanged } from 'firebase/auth';
 import {
   collection,
@@ -509,6 +512,12 @@ function KhutbaAppContent() {
           ? String((err as { code?: unknown }).code)
           : '';
       const msg = err instanceof Error ? err.message : '';
+      if (msg === 'NATIVE_GOOGLE_SIGNIN_UNAVAILABLE') {
+        showToast(
+          'অ্যান্ড্রয়েড APK-তে সরাসরি Google সাইন-ইন চালু নেই। সব খুতবা ও পিডিএফ এখানেই অফলাইনে সংরক্ষিত থাকবে।'
+        );
+        return;
+      }
       if (code !== 'auth/popup-closed-by-user' && !msg.includes('popup-closed-by-user')) {
         showToast('সাইন-ইন করা যায়নি। অনুগ্রহ করে পপ-আপ অনুমতি দিন এবং পুনরায় চেষ্টা করুন।');
       }
@@ -524,7 +533,10 @@ function KhutbaAppContent() {
       });
       needsDocScopeConsentRef.current = false;
       return true;
-    } catch {
+    } catch (err) {
+      if (err instanceof Error && err.message === 'NATIVE_GOOGLE_SIGNIN_UNAVAILABLE') {
+        showToast('অ্যান্ড্রয়েড APK-তে Google Docs সংযোগ চালু নেই; ওয়েব ভার্সনে ব্যবহার করুন।');
+      }
       return false;
     } finally {
       setIsConnectingGoogleDocs(false);
@@ -738,6 +750,76 @@ function KhutbaAppContent() {
     const firstMine = allKhutbas.find(isMyWrittenKhutba);
     if (firstMine) setSelectedId(firstMine.id);
   };
+
+  const androidNavRef = useRef({
+    editorMode,
+    isSaving,
+    showPrayerSchedule,
+    mobileShowReader,
+    showPdfLibrary,
+    goHome: handleGoHome,
+  });
+  androidNavRef.current = {
+    editorMode,
+    isSaving,
+    showPrayerSchedule,
+    mobileShowReader,
+    showPdfLibrary,
+    goHome: handleGoHome,
+  };
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    void StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
+    void StatusBar.setBackgroundColor({ color: '#054d16' }).catch(() => {});
+
+    let cancelled = false;
+    let removeListener: (() => void) | null = null;
+    void CapacitorApp.addListener('backButton', () => {
+      const openDialog = document.querySelector('[role="dialog"]');
+      if (openDialog) {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+        return;
+      }
+      const nav = androidNavRef.current;
+      if (nav.editorMode !== 'closed') {
+        if (!nav.isSaving) {
+          setEditorMode('closed');
+          setEditingKhutba(null);
+        }
+        return;
+      }
+      if (nav.showPrayerSchedule) {
+        setShowPrayerSchedule(false);
+        setMobileShowReader(false);
+        return;
+      }
+      if (nav.mobileShowReader) {
+        setMobileShowReader(false);
+        return;
+      }
+      if (nav.showPdfLibrary) {
+        nav.goHome();
+        return;
+      }
+      void CapacitorApp.minimizeApp().catch(() => {});
+    }).then((handle) => {
+      if (cancelled) {
+        void handle.remove();
+        return;
+      }
+      removeListener = () => {
+        void handle.remove();
+      };
+    });
+
+    return () => {
+      cancelled = true;
+      removeListener?.();
+    };
+  }, []);
 
   const handleOpenPdfLibrary = () => {
     setEditorMode('closed');

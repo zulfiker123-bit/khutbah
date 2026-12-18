@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { getApp, getApps, initializeApp } from 'firebase/app';
 import {
   User,
@@ -147,6 +148,9 @@ export async function signInWithGoogleWorkspace(options?: {
   forceConsent?: boolean;
   loginHint?: string | null;
 }): Promise<{ user: User; accessToken: string | null }> {
+  if (Capacitor.isNativePlatform()) {
+    throw new Error('NATIVE_GOOGLE_SIGNIN_UNAVAILABLE');
+  }
   isWorkspaceSigningIn = true;
   try {
     const provider =

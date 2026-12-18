@@ -1,0 +1,19 @@
+{
+  "appId": "com.khutbatuzulfikar.app",
+  "appName": "খুতবাতু জুলফিকার",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#054d16",
+    "allowMixedContent": false
+  },
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "StatusBar": {
+      "overlaysWebView": false,
+      "style": "DARK",
+      "backgroundColor": "#054d16"
+    }
+  }
+}

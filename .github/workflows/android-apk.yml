@@ -1,0 +1,104 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install dependencies
+        run: |
+          if [ -f bun.lock ]; then
+            bun install --frozen-lockfile || bun install
+          else
+            npm install --legacy-peer-deps
+          fi
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Ensure ImageMagick and Android SDK licenses
+        run: |
+          if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends imagemagick
+          fi
+          if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
+            yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          fi
+
+      - name: Generate and configure Capacitor Android project
+        env:
+          GITHUB_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          rm -rf android
+          npx cap add android
+          node scripts/configure-android.mjs
+          npx cap sync android
+          chmod +x android/gradlew
+
+      - name: Build Android APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon --stacktrace
+
+      - name: Package APK file
+        run: |
+          APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK_SRC" ]; then
+            echo "Expected APK not found at $APK_SRC"
+            exit 1
+          fi
+          cp "$APK_SRC" khutbatu-zulfikar.apk
+          ls -lh khutbatu-zulfikar.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: khutbatu-zulfikar-apk
+          path: khutbatu-zulfikar.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish direct APK download in GitHub Releases
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="latest-apk"
+          TITLE="খুতবাতু জুলফিকার — Android APK (v1.0.${{ github.run_number }})"
+          NOTES="ফোনে ইনস্টল করতে নিচের **khutbatu-zulfikar.apk** ফাইলটি ডাউনলোড করে ট্যাপ করুন (প্রথমবার হলে ফোনের Settings থেকে *Install unknown apps* অনুমতি দিন)।"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" khutbatu-zulfikar.apk --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES" --latest
+          else
+            gh release create "$TAG" khutbatu-zulfikar.apk --title "$TITLE" --notes "$NOTES" --latest
+          fi
